@@ -17,18 +17,31 @@ class TestExecutionStart:
             "fusilli_detection/fusion_qc_metrics",
             "fusilli_detection/sensitivity_metrics",
             "fusilli_detection/fusion_counts",
+            "fusilli_detection/unmerged_qc_metrics",
+            "fusilli_detection/unmerged_counts",
             "fusilli_preprocessing/decay_metrics",
             "fusilli_preprocessing/trim_metrics",
             "fusilli_preprocessing/contam_metrics",
             "fusilli_preprocessing/quality_metrics",
             "fusilli_diversity/fusion_counts",
             "fusilli_partners/partner_counts",
-            "fusilli_partners/unmerged_counts",
             "fusilli_partners/unmerged_partner_counts",
         ]
 
         for pattern in expected_patterns:
             assert pattern in mock_config.sp, f"Missing search pattern: {pattern}"
+
+    def test_unmerged_patterns_owned_by_detection(self):
+        """Pre-merge unmerged_counts moved from partners to the detection module."""
+        mock_config = MagicMock()
+        mock_config.sp = {}
+
+        with patch("fusilli_multiqc.hooks.config", mock_config):
+            from fusilli_multiqc.hooks import execution_start
+            execution_start()
+
+        assert "fusilli_detection/unmerged_counts" in mock_config.sp
+        assert "fusilli_partners/unmerged_counts" not in mock_config.sp
 
     def test_patterns_have_fn_key(self):
         """Each registered pattern must have an 'fn' key with a glob."""

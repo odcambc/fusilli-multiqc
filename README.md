@@ -24,7 +24,7 @@ pip install fusilli-multiqc
 ## Requirements
 
 - Python >= 3.8
-- MultiQC >= 1.0
+- MultiQC >= 1.25
 - pandas >= 1.0
 - numpy >= 1.0
 
@@ -42,6 +42,8 @@ The modules will automatically detect and parse the following FUSILLI output fil
 - `sensitivity_metrics.csv` - Sensitivity analysis data
 - `fusion_counts_summary.csv` - Fusion count data for diversity analysis
 - `decay_metrics.csv` - Read decay through preprocessing steps
+- `trim_metrics.csv`, `contam_metrics.csv`, `quality_metrics.csv` - Per-filter read/base removal
+- `unmerged_qc_metrics.csv` - Pre-merge (unmerged R1/R2) detection metrics
 - `partner_counts_summary.csv` - Partner detection counts
 
 ## Module Descriptions
@@ -54,6 +56,7 @@ Visualizes:
 - **Matching Efficiency**: Fraction of prefiltered reads that matched specific breakpoints
 - **Library Coverage**: Variant, breakpoint, and partner coverage metrics
 - **Sensitivity Analysis**: Sensitivity index vs expected detection fraction
+- **Unmerged Read QC**: Detection counts recovered from pre-merge R1/R2 reads
 
 ### Diversity Metrics Module (`fusilli_diversity`)
 
@@ -70,6 +73,7 @@ Visualizes:
 - **Read Decay**: Read counts at each preprocessing step (log scale)
 - **Retention Rates**: Fraction of reads retained after each step
 - **Step Loss Breakdown**: Cumulative loss of reads through preprocessing
+- **Filtering Removal**: Fraction of reads removed by the contaminant, adapter-trim, and quality filters
 
 ### Partner Detection Module (`fusilli_partners`)
 

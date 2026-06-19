@@ -139,6 +139,41 @@ class TestDetectionModule:
         _, _, mock_stats = self._make_module()
         assert mock_stats.called
 
+    def test_unmerged_qc_loaded(self):
+        """unmerged_qc_metrics.csv is loaded when present."""
+        file_map = {
+            "fusilli_detection/fusion_qc_metrics": str(EXAMPLES_DIR / "fusion_qc_metrics.csv"),
+            "fusilli_detection/sensitivity_metrics": str(EXAMPLES_DIR / "sensitivity_metrics.csv"),
+            "fusilli_detection/unmerged_qc_metrics": str(EXAMPLES_DIR / "unmerged_qc_metrics.csv"),
+        }
+        module, _, _ = self._make_module(file_map=file_map)
+        assert module.unmerged_qc_data is not None
+        # Per-read-direction sample names (e.g. Baf3_R1.R1)
+        assert any("." in str(s) for s in module.unmerged_qc_data["sample"])
+
+    def test_unmerged_qc_section_renders_when_all_zero(self):
+        """All-zero unmerged data must still produce the Unmerged Read QC section."""
+        file_map = {
+            "fusilli_detection/fusion_qc_metrics": str(EXAMPLES_DIR / "fusion_qc_metrics.csv"),
+            "fusilli_detection/unmerged_qc_metrics": str(EXAMPLES_DIR / "unmerged_qc_metrics.csv"),
+        }
+        _, mock_section, _ = self._make_module(file_map=file_map)
+        section_names = [
+            c.kwargs.get("name", c.args[0] if c.args else None)
+            for c in mock_section.call_args_list
+        ]
+        assert "Unmerged Read QC" in section_names
+
+    def test_no_unmerged_qc_no_section(self):
+        """Without unmerged data there is no Unmerged Read QC section."""
+        module, mock_section, _ = self._make_module()
+        assert module.unmerged_qc_data is None
+        section_names = [
+            c.kwargs.get("name", c.args[0] if c.args else None)
+            for c in mock_section.call_args_list
+        ]
+        assert "Unmerged Read QC" not in section_names
+
     def test_raises_user_warning_no_data(self):
         """Module should raise UserWarning when no data files are found."""
         from fusilli_multiqc.modules.detection import MultiqcModule

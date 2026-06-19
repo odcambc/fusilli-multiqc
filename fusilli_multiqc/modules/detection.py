@@ -11,6 +11,8 @@ import logging
 from collections import OrderedDict
 from pathlib import Path
 
+import pandas as pd
+
 from multiqc.base_module import BaseMultiqcModule
 from multiqc.plots import linegraph, bargraph
 
@@ -71,6 +73,15 @@ class MultiqcModule(BaseMultiqcModule):
             self.decay_data = parse_csv_file(file_path)
             break
 
+        # Optional: pre-merge (unmerged R1/R2) detection stats
+        self.unmerged_qc_data = None
+        for f in self.find_log_files("fusilli_detection/unmerged_qc_metrics"):
+            file_path = os.path.join(f["root"], f["fn"])
+            self.unmerged_qc_data = parse_csv_file(file_path)
+            if self.unmerged_qc_data is not None:
+                self.add_data_source(f)
+                break
+
         # If no data found, exit
         if self.fusion_qc_data is None and self.sensitivity_data is None:
             logger.debug("No detection data found - exiting module")
@@ -96,6 +107,9 @@ class MultiqcModule(BaseMultiqcModule):
 
         if self.sensitivity_data is not None:
             self.sensitivity_plot()
+
+        if self.unmerged_qc_data is not None:
+            self.unmerged_qc_plot()
 
         # Add summary table
         if self.fusion_qc_data is not None:
@@ -378,6 +392,80 @@ class MultiqcModule(BaseMultiqcModule):
             """,
             plot=bargraph.plot(plot_data, cats=categories, pconfig=pconfig),
         )
+
+    def unmerged_qc_plot(self) -> None:
+        """
+        Grouped bar chart of detection counts from unmerged (pre-merge) R1/R2 reads.
+
+        Samples here are per-read-direction (e.g. ``Baf3_R1.R1``), a separate
+        namespace from the merged samples, so this stays a standalone section and
+        is not folded into the general-stats table. Renders even when all counts
+        are zero (the common case when nearly all pairs merge).
+        """
+        if self.unmerged_qc_data is None or "sample" not in self.unmerged_qc_data.columns:
+            return
+
+        metrics = [
+            ("total_fusion_counts", "Fusion counts"),
+            ("partner_end_reads", "Partner end reads"),
+            ("partner_linker_reads", "Partner linker reads"),
+        ]
+        categories = [label for col, label in metrics if col in self.unmerged_qc_data.columns]
+        if not categories:
+            return
+
+        plot_data = OrderedDict()
+        for _, row in self.unmerged_qc_data.iterrows():
+            entry = {}
+            for col, label in metrics:
+                if col in self.unmerged_qc_data.columns:
+                    val = row[col]
+                    if hasattr(val, "item"):
+                        val = val.item()
+                    entry[label] = float(val) if not pd.isna(val) else 0.0
+            plot_data[row["sample"]] = entry
+
+        if not plot_data:
+            return
+
+        # MultiQC drops an all-zero bar chart, so when no unmerged detections exist
+        # (the usual high-merge-rate case) we show a note to keep the section.
+        has_signal = any(v > 0 for vals in plot_data.values() for v in vals.values())
+
+        section_kwargs = dict(
+            name="Unmerged Read QC",
+            anchor="fusilli_unmerged_qc",
+            description="Detection counts recovered from reads that did not merge.",
+            helptext="""
+            These metrics come from the **pre-merge** reads (each R1/R2 mate handled
+            independently, e.g. ``Baf3_R1.R1``) rather than merged fragments:
+            - **Fusion counts**: Fusion reads detected in unmerged mates
+            - **Partner end reads**: Reads matching partner domain 3' ends
+            - **Partner linker reads**: Reads matching linker sequences
+
+            When the merge rate is high, almost no detection happens here and all
+            counts will be zero — this is expected and not an error.
+            """,
+        )
+
+        if has_signal:
+            pconfig = {
+                "id": "fusilli_unmerged_qc",
+                "title": "FUSILLI: Unmerged Read Detection (pre-merge R1/R2)",
+                "ylab": "Count",
+                "xlab": "Read (sample.read)",
+                "stacking": None,
+            }
+            section_kwargs["plot"] = bargraph.plot(
+                plot_data, cats=categories, pconfig=pconfig
+            )
+        else:
+            section_kwargs["content"] = (
+                "<p class='text-muted'>No fusion detections were recovered from "
+                "unmerged reads in this run (high merge rate).</p>"
+            )
+
+        self.add_section(**section_kwargs)
 
     def add_summary_table(self) -> None:
         """Add detection yield summary table."""

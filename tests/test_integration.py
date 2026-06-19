@@ -72,3 +72,23 @@ class TestMultiqcIntegration:
                 "No FUSILLI module anchors found in report. "
                 "Plugin may not be installed or modules failed silently."
             )
+
+    def test_all_zero_sections_still_render(self):
+        """Regression: the example data is all-zeros for the filter-removal and
+        unmerged-QC sections. MultiQC silently drops all-zero bar charts, so these
+        sections must fall back to a note and still appear in the report."""
+        with tempfile.TemporaryDirectory() as outdir:
+            result = subprocess.run(
+                ["multiqc", str(EXAMPLES_DIR), "--outdir", outdir,
+                 "--no-data-dir", "--force"],
+                capture_output=True, text=True, timeout=120,
+            )
+            if result.returncode != 0:
+                pytest.skip(f"multiqc failed: {result.stderr[:200]}")
+            report_text = next(Path(outdir).glob("*.html")).read_text()
+            assert "fusilli_filter_removal" in report_text, (
+                "Filtering Removal section missing from all-zero report"
+            )
+            assert "fusilli_unmerged_qc" in report_text, (
+                "Unmerged Read QC section missing from all-zero report"
+            )

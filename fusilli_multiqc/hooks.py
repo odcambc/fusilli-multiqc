@@ -34,6 +34,13 @@ def execution_start():
         "fn": "*fusion_counts_summary.csv",
         "shared": True,
     }
+    # Pre-merge (unmerged R1/R2) detection stats live in the detection module.
+    config.sp["fusilli_detection/unmerged_qc_metrics"] = {
+        "fn": "*unmerged_qc_metrics.csv",
+    }
+    config.sp["fusilli_detection/unmerged_counts"] = {
+        "fn": "*unmerged_counts_summary.csv",
+    }
 
     # Preprocessing module patterns (module name: fusilli_preprocessing)
     config.sp["fusilli_preprocessing/decay_metrics"] = {
@@ -58,9 +65,6 @@ def execution_start():
     # Partners module patterns (module name: fusilli_partners)
     config.sp["fusilli_partners/partner_counts"] = {
         "fn": "*partner_counts_summary.csv",
-    }
-    config.sp["fusilli_partners/unmerged_counts"] = {
-        "fn": "*unmerged_counts_summary.csv",
     }
     config.sp["fusilli_partners/unmerged_partner_counts"] = {
         "fn": "*unmerged_partner_counts_summary.csv",

@@ -80,10 +80,19 @@ class MultiqcModule(BaseMultiqcModule):
         # Calculate retention rates
         self.retention_data = self.calculate_retention_rates()
 
+        # Combine the optional per-filter removal files (trim / contam / quality)
+        self.filter_removal_data = self.build_filter_removal()
+
         # Generate plots
         if self.decay_data is not None:
             self.read_decay_plot()
             self.base_decay_plot()
+
+        if self.filter_removal_data:
+            try:
+                self.filter_removal_plot()
+            except (ValueError, KeyError) as e:
+                logger.warning(f"Could not create filter removal plot: {e}")
 
         if self.retention_data is not None and not self.retention_data.empty:
             # Only create plots if we have valid retention data
@@ -142,6 +151,135 @@ class MultiqcModule(BaseMultiqcModule):
                 })
 
         return pd.DataFrame(retention_list)
+
+    # Optional per-filter metrics, in pipeline order. Each file's
+    # read_fraction / base_fraction is the fraction REMOVED by that filter.
+    FILTER_STEPS = [
+        ("contam_data", "Contaminant"),
+        ("trim_data", "Adapter Trim"),
+        ("quality_data", "Quality"),
+    ]
+
+    def build_filter_removal(self) -> Optional[dict]:
+        """
+        Combine the optional trim/contam/quality removal files into per-sample data.
+
+        Returns:
+            {sample: {filter_label: read_fraction_removed}} for every filter file
+            present, or None if none of the three files were found.
+        """
+        present = [
+            (getattr(self, attr), label)
+            for attr, label in self.FILTER_STEPS
+            if getattr(self, attr) is not None
+        ]
+        if not present:
+            return None
+
+        combined: "OrderedDict[str, dict]" = OrderedDict()
+        for df, label in present:
+            if "sample" not in df.columns or "read_fraction" not in df.columns:
+                continue
+            for _, row in df.iterrows():
+                sample = row["sample"]
+                frac = row["read_fraction"]
+                if pd.isna(frac):
+                    frac = 0.0
+                if hasattr(frac, "item"):
+                    frac = frac.item()
+                combined.setdefault(sample, OrderedDict())[label] = float(frac)
+
+        return combined or None
+
+    def filter_removal_plot(self) -> None:
+        """
+        Grouped bar chart of the read fraction removed by each filtering step,
+        plus matching general-stats columns. Renders even when nothing was
+        removed (all-zero runs) so a clean run is distinguishable from a missing
+        module.
+        """
+        if not self.filter_removal_data:
+            return
+
+        # Categories: only the filters that actually have data, in pipeline order.
+        categories = [
+            label
+            for _, label in self.FILTER_STEPS
+            if any(label in vals for vals in self.filter_removal_data.values())
+        ]
+        if not categories:
+            return
+
+        plot_data = OrderedDict(
+            (sample, dict(vals)) for sample, vals in self.filter_removal_data.items()
+        )
+
+        # MultiQC drops a bar chart whose values are all zero, so when nothing was
+        # removed we show an explanatory note instead — keeping the section visible.
+        has_signal = any(v > 0 for vals in plot_data.values() for v in vals.values())
+
+        section_kwargs = dict(
+            name="Filtering Removal",
+            anchor="fusilli_filter_removal",
+            description="Fraction of reads removed by each filtering step.",
+            helptext="""
+            This plot shows the fraction of reads **removed** by each optional
+            filtering step (the complement of the retention shown elsewhere):
+            - **Contaminant**: Reads removed during contaminant removal
+            - **Adapter Trim**: Reads dropped during adapter trimming
+            - **Quality**: Reads removed during quality filtering
+
+            A run with clean input may report zero removal — this is expected and
+            indicates no reads were removed by these filters.
+            """,
+        )
+
+        if has_signal:
+            pconfig = {
+                "id": "fusilli_filter_removal",
+                "title": "FUSILLI: Reads Removed by Filter",
+                "ylab": "Fraction of Reads Removed",
+                "xlab": "Sample",
+                "stacking": None,
+                "ymin": 0.0,
+                "ymax": 1.0,
+                "tt_decimals": 4,
+            }
+            section_kwargs["plot"] = bargraph.plot(
+                plot_data, cats=categories, pconfig=pconfig
+            )
+        else:
+            section_kwargs["content"] = (
+                "<p class='text-muted'>No reads were removed by the "
+                f"{', '.join(categories).lower()} filter(s) in this run.</p>"
+            )
+
+        self.add_section(**section_kwargs)
+
+        # Mirror the same metrics into the general stats table.
+        headers = OrderedDict()
+        stats_data: "OrderedDict[str, dict]" = OrderedDict()
+        key_by_label = {
+            "Contaminant": ("contam_removed_frac", "Contam Removed", "contaminant removal"),
+            "Adapter Trim": ("trim_removed_frac", "Trim Removed", "adapter trimming"),
+            "Quality": ("quality_removed_frac", "Qual Removed", "quality filtering"),
+        }
+        for label in categories:
+            key, title, desc = key_by_label[label]
+            headers[key] = {
+                "title": title,
+                "description": f"Fraction of reads removed during {desc}",
+                "format": "{:.4f}",
+                "min": 0.0,
+                "max": 1.0,
+                "scale": "OrRd",
+            }
+            for sample, vals in self.filter_removal_data.items():
+                if label in vals:
+                    stats_data.setdefault(sample, {})[key] = vals[label]
+
+        if stats_data:
+            self.general_stats_addcols(stats_data, headers)
 
     def read_decay_plot(self) -> None:
         """Create read decay line plot through preprocessing steps."""
