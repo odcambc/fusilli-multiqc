@@ -23,7 +23,7 @@ pip install fusilli-multiqc
 
 ## Requirements
 
-- Python >= 3.8
+- Python >= 3.9
 - MultiQC >= 1.25
 - pandas >= 1.0
 - numpy >= 1.0
