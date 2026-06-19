@@ -102,6 +102,72 @@ class TestPreprocessingModule:
         finally:
             os.unlink(tmp.name)
 
+    def test_filter_removal_data_built(self):
+        """trim/contam/quality files are combined into per-sample removal data."""
+        module, _, _ = self._make_module()
+        assert module.filter_removal_data is not None
+        # Example data is all-zeros; every sample should still have all 3 filters.
+        any_sample = next(iter(module.filter_removal_data.values()))
+        assert {"Contaminant", "Adapter Trim", "Quality"} <= set(any_sample.keys())
+
+    def test_filter_removal_section_renders_when_all_zero(self):
+        """All-zero example data must still produce the Filtering Removal section."""
+        module, mock_section, _ = self._make_module()
+        section_names = [c.kwargs.get("name") for c in mock_section.call_args_list]
+        assert "Filtering Removal" in section_names
+        # Confirm the example values really are all zero (graceful-render path).
+        all_vals = [
+            v for vals in module.filter_removal_data.values() for v in vals.values()
+        ]
+        assert all_vals and all(v == 0.0 for v in all_vals)
+
+    def test_filter_removal_general_stats_added(self):
+        """Filter removal also contributes general-stats columns."""
+        _, _, mock_stats = self._make_module()
+        # general_stats_addcols called at least once with a removed-frac header.
+        all_headers = {}
+        for call in mock_stats.call_args_list:
+            headers = call.args[1] if len(call.args) > 1 else call.kwargs.get("headers", {})
+            all_headers.update(headers)
+        assert "contam_removed_frac" in all_headers
+
+    def test_filter_removal_nonzero(self):
+        """Non-zero removal fractions flow through to the combined data."""
+        import tempfile, os
+        files = {}
+        for name, frac in [("contam", 0.10), ("trim", 0.25), ("quality", 0.05)]:
+            tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False)
+            tmp.write("sample,reads,bases,read_fraction,base_fraction\n")
+            tmp.write(f"S1,100,1000,{frac},{frac}\n")
+            tmp.close()
+            files[name] = tmp.name
+        decay = tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False)
+        decay.write("sample,step,reads,bases,read_fraction,base_fraction\n")
+        decay.write("S1,raw,1000,10000,1.0,1.0\n")
+        decay.write("S1,merged,800,8000,0.8,0.8\n")
+        decay.close()
+        try:
+            module, _, _ = self._make_module(file_map={
+                "fusilli_preprocessing/decay_metrics": decay.name,
+                "fusilli_preprocessing/contam_metrics": files["contam"],
+                "fusilli_preprocessing/trim_metrics": files["trim"],
+                "fusilli_preprocessing/quality_metrics": files["quality"],
+            })
+            assert module.filter_removal_data["S1"]["Adapter Trim"] == 0.25
+            assert module.filter_removal_data["S1"]["Contaminant"] == 0.10
+        finally:
+            for p in list(files.values()) + [decay.name]:
+                os.unlink(p)
+
+    def test_no_filter_files_no_section(self):
+        """Without any trim/contam/quality files, no Filtering Removal section."""
+        module, mock_section, _ = self._make_module(file_map={
+            "fusilli_preprocessing/decay_metrics": str(EXAMPLES_DIR / "decay_metrics.csv"),
+        })
+        assert module.filter_removal_data is None
+        section_names = [c.kwargs.get("name") for c in mock_section.call_args_list]
+        assert "Filtering Removal" not in section_names
+
     def test_raises_user_warning_no_data(self):
         from fusilli_multiqc.modules.preprocessing import MultiqcModule
 
